@@ -14,6 +14,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private var history: HistoryWindowController!
     private var statusMenu: StatusMenuController!
     private let interceptor = KeyInterceptor()
+    private let practice = KeyPractice()
     private var historyHotKey: GlobalHotKey?
     private var settingsWindow: NSWindow?
     private var onboardingWindow: NSWindow?
@@ -123,20 +124,48 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     private func configureInterceptor() {
         interceptor.onOpenPicker = { [weak self] in
             guard let self else { return }
+            let practising = self.isPractising
+            self.model.quickLimit = practising ? TryItStep.samples.count : AppModel.quickListSize
             self.model.showsCurrentClipboardRow = !self.watcher.clipboardIsInHistory
             self.model.quickIndex = 0
             self.model.checkFiles()
             self.quickList.show()
+            if practising { self.practice.listOpened() }
         }
-        interceptor.onMove = { [weak self] delta in self?.model.moveQuick(by: delta) }
-        interceptor.onSelect = { [weak self] index in self?.pickQuick(at: index) }
+        interceptor.onMove = { [weak self] delta in
+            self?.model.moveQuick(by: delta)
+            self?.practice.moved()
+        }
+        interceptor.onSelect = { [weak self] index in
+            guard let self else { return }
+            self.pickQuick(at: index)
+            if self.model.quickEntries.indices.contains(index) {
+                self.practice.picked(byNumber: true)
+            } else {
+                self.practice.cancelled()
+            }
+        }
         interceptor.onConfirm = { [weak self] in
             guard let self else { return }
             self.pickQuick(at: self.model.quickIndex)
+            self.practice.picked()
         }
-        interceptor.onCancel = { [weak self] in self?.quickList.hide() }
+        interceptor.onCancel = { [weak self] in
+            self?.quickList.hide()
+            self?.practice.cancelled()
+        }
+        interceptor.onKeys = { [weak self] keys in
+            guard let self else { return }
+            // ⌘V used in another app while the guide waits behind doesn't light up its keys.
+            self.practice.keysChanged(self.isPractising ? keys : KeyPractice.Keys())
+        }
+        practice.onActiveChange = { [weak self] active in self?.interceptor.config.reportKeys = active }
         interceptor.onCopyKey = { [weak self] in self?.watcher.pollSoon() }
     }
+
+    /// The guide's paste page is open and has the keyboard. Only then is the quick list
+    /// short and does the page follow the keys; ⌘V in any other app works as usual.
+    private var isPractising: Bool { practice.isActive && onboardingWindow?.isKeyWindow == true }
 
     private func pickQuick(at index: Int) {
         quickList.hide()
@@ -221,6 +250,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
         let view = OnboardingView(
             model: model,
             settings: settings,
+            practice: practice,
             onGrant: {
                 Permissions.requestAccessibility() // adds ClipPill to the list
                 Permissions.openAccessibilitySettings()
@@ -244,6 +274,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSWindowDelegate {
     /// The guide was finished or closed with the red button; both count as seen.
     func windowWillClose(_ notification: Notification) {
         guard let window = notification.object as? NSWindow, window === onboardingWindow else { return }
+        practice.isActive = false
         onboardingWindow = nil // also stops the guide's permission check
         // Quitting halfway (for example to move ClipPill to Applications) is not finishing:
         // the guide opens again next time.

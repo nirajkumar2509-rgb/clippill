@@ -27,6 +27,23 @@ extension View {
     }
 }
 
+/// A soft shadow around a floating panel that follows its rounded corners. Only the part
+/// outside the shape is drawn, so nothing darkens the glass itself.
+struct PanelShadow<S: Shape>: View {
+    let shape: S
+    @Environment(\.colorScheme) private var scheme
+
+    var body: some View {
+        ZStack {
+            shape.fill(Color.black)
+                .shadow(color: .black.opacity(scheme == .dark ? 0.35 : 0.14), radius: 14, y: 6)
+            shape.fill(Color.black).blendMode(.destinationOut)
+        }
+        .compositingGroup()
+        .allowsHitTesting(false)
+    }
+}
+
 /// A small key cap, used for keyboard hints such as ↩ or ⌘P.
 struct Keycap: View {
     let label: String

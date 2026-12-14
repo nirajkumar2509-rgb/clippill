@@ -21,6 +21,8 @@ final class KeyInterceptor {
         var v: CGKeyCode = 9
         var c: CGKeyCode = 8
         var x: CGKeyCode = 7
+        /// Tell `onKeys` when ⌘ or V goes down or up. Only on while the guide shows them.
+        var reportKeys = false
     }
 
     private let lock = NSLock()
@@ -35,6 +37,10 @@ final class KeyInterceptor {
     private var vIsDown = false
     private var swallowNextVUp = false
     private var holdTimer: Timer?
+    private var reported = KeyPractice.Keys()
+    /// Whether the last event was reported. Keys that changed while reporting was off
+    /// were never seen, so `reported` starts over when it comes back on.
+    private var isReporting = false
 
     // Only touched on the main thread.
     private var tap: CFMachPort?
@@ -48,6 +54,8 @@ final class KeyInterceptor {
     var onCancel: () -> Void = {}
     /// ⌘C or ⌘X was pressed (always passed through untouched).
     var onCopyKey: () -> Void = {}
+    /// ⌘ or V went down or up, see `Config.reportKeys`.
+    var onKeys: (KeyPractice.Keys) -> Void = { _ in }
 
     // Replaced in tests.
     var sendPaste: () -> Void = { Paster.sendPasteKeystroke() }
@@ -116,6 +124,8 @@ final class KeyInterceptor {
         state = .idle
         vIsDown = false
         swallowNextVUp = false
+        reported = KeyPractice.Keys()
+        if config.reportKeys { main { [onKeys] in onKeys(KeyPractice.Keys()) } }
     }
 
     /// Returns true to let the event through, false to swallow it.
@@ -132,6 +142,12 @@ final class KeyInterceptor {
         let key = CGKeyCode(truncatingIfNeeded: event.getIntegerValueField(.keyboardEventKeycode))
         let flags = event.flags
         let command = flags.contains(.maskCommand)
+        if config.reportKeys {
+            if !isReporting { isReporting = true; reported = KeyPractice.Keys() }
+            report(type, isV: key == config.v, command: command)
+        } else {
+            isReporting = false
+        }
         if type == .keyDown, state == .idle, command, key == config.c || key == config.x {
             main(onCopyKey)
             return true
@@ -225,6 +241,16 @@ final class KeyInterceptor {
         default:
             return true
         }
+    }
+
+    private func report(_ type: CGEventType, isV: Bool, command: Bool) {
+        var keys = reported
+        keys.command = command
+        if isV, type == .keyDown { keys.v = true }
+        if isV, type == .keyUp { keys.v = false }
+        guard keys != reported else { return }
+        reported = keys
+        main { [onKeys] in onKeys(keys) }
     }
 
     private func startHoldTimer(_ delay: TimeInterval) {

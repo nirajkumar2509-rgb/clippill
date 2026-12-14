@@ -20,7 +20,7 @@ and Intel Macs you may be the first to try it. If something breaks, please open 
 
 ## Install
 
-1. Download `ClipPill-0.1.0.dmg` from **Releases**, open it, and drag ClipPill to Applications.
+1. Download `ClipPill-0.1.1.dmg` from **Releases**, open it, and drag ClipPill to Applications.
 2. Open ClipPill. macOS will say it can't check the app, because I don't pay for an Apple
    developer account. If you're fine with that, click **Done** (not Move to Trash), then go to
    **System Settings › Privacy & Security**, scroll down, click **Open Anyway** and

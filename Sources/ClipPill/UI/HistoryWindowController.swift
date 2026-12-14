@@ -16,6 +16,8 @@ final class HistoryWindowController: NSObject, NSWindowDelegate {
     private var keyMonitor: Any?
     private var state = HistoryState()
     static let contentSize = NSSize(width: 720, height: 500)
+    /// Room around the glass for its shadow; the window is this much bigger on every side.
+    static let shadowMargin: CGFloat = 28
     var onPaste: (ClipItem, Bool) -> Void = { _, _ in }
 
     init(model: AppModel) {
@@ -28,7 +30,9 @@ final class HistoryWindowController: NSObject, NSWindowDelegate {
             return
         }
         state = HistoryState()
-        let panel = KeyPanel(contentRect: NSRect(origin: .zero, size: Self.contentSize),
+        let margin = Self.shadowMargin
+        let panel = KeyPanel(contentRect: NSRect(x: 0, y: 0, width: Self.contentSize.width + 2 * margin,
+                                                 height: Self.contentSize.height + 2 * margin),
                              styleMask: [.borderless, .nonactivatingPanel],
                              backing: .buffered, defer: false)
         panel.isMovableByWindowBackground = true
@@ -36,7 +40,9 @@ final class HistoryWindowController: NSObject, NSWindowDelegate {
         panel.level = .floating
         panel.backgroundColor = .clear
         panel.isOpaque = false
-        panel.hasShadow = true // macOS draws it from the rounded shape; cheaper than a SwiftUI shadow
+        // macOS's own shadow comes out square behind Liquid Glass, with a dark line past the
+        // rounded corners. HistoryView draws a soft one that follows them instead.
+        panel.hasShadow = false
         panel.hidesOnDeactivate = false
         panel.isReleasedWhenClosed = false
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary]
@@ -51,11 +57,10 @@ final class HistoryWindowController: NSObject, NSWindowDelegate {
         let mouse = NSEvent.mouseLocation
         if let screen = NSScreen.screens.first(where: { NSMouseInRect(mouse, $0.frame, false) }) ?? NSScreen.main {
             let visible = screen.visibleFrame
-            panel.setFrameOrigin(NSPoint(x: visible.midX - Self.contentSize.width / 2,
-                                         y: visible.midY - Self.contentSize.height / 2 + 60))
+            panel.setFrameOrigin(NSPoint(x: visible.midX - Self.contentSize.width / 2 - margin,
+                                         y: visible.midY - Self.contentSize.height / 2 + 60 - margin))
         }
         panel.makeKeyAndOrderFront(nil)
-        panel.invalidateShadow()
         self.panel = panel
         installKeyMonitor()
     }
@@ -249,6 +254,8 @@ struct HistoryView: View {
         }
         .frame(width: HistoryWindowController.contentSize.width, height: HistoryWindowController.contentSize.height)
         .glassSurface(in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+        .background(PanelShadow(shape: RoundedRectangle(cornerRadius: 22, style: .continuous)))
+        .padding(HistoryWindowController.shadowMargin)
         .onAppear {
             searchFocused = true
             state.selection = ordered.first?.id

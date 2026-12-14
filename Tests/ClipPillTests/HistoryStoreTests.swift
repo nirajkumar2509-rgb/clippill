@@ -190,6 +190,21 @@ import Testing
         #expect(state.selection == model.items[0].id)
     }
 
+    /// The guide shortens the quick list to its three samples; everywhere else it's nine.
+    @Test func quickListFollowsItsLimit() {
+        let model = model((1...12).map(String.init))
+        #expect(model.quickEntries.compactMap { $0?.title } == (1...9).map(String.init))
+        model.quickLimit = 3
+        #expect(model.quickEntries.compactMap { $0?.title } == ["1", "2", "3"])
+        model.showsCurrentClipboardRow = true
+        #expect(model.quickEntries.count == 3 && model.quickEntries[0] == nil)
+        model.quickLimit = AppModel.quickListSize
+        #expect(model.quickEntries.count == 9 && model.quickEntries[0] == nil)
+        model.quickIndex = 8
+        model.moveQuick(by: 1)
+        #expect(model.quickIndex == 0)
+    }
+
     @Test func pinSelected() throws {
         let model = model(["a", "b"])
         let state = HistoryState()

@@ -181,6 +181,65 @@ import Testing
         #expect(log.isEmpty)
     }
 
+    /// The guide only watches the keys: with it showing them, every key gets the same answer
+    /// and the same paste, list and copy actions happen.
+    @Test func showingKeysInTheGuideChangesNothing() {
+        func run(reporting: Bool) -> (log: [String], reports: Int) {
+            let keys = KeyInterceptor()
+            var log: [String] = [], reports = 0
+            keys.runOnMain = { $0() }
+            keys.sendPaste = { log.append("paste") }
+            keys.sendKey = { log.append("key \($0.getIntegerValueField(.keyboardEventKeycode))") }
+            keys.commandIsDown = { true }
+            keys.secureInputIsOn = { false }
+            keys.pastedJustNow = { false }
+            keys.onOpenPicker = { log.append("open") }
+            keys.onMove = { log.append("move \($0)") }
+            keys.onSelect = { log.append("select \($0)") }
+            keys.onConfirm = { log.append("confirm") }
+            keys.onCancel = { log.append("cancel") }
+            keys.onCopyKey = { log.append("copy") }
+            keys.onKeys = { _ in reports += 1 }
+            keys.config.reportKeys = reporting
+            func send(_ key: CGKeyCode, _ type: CGEventType, _ flags: CGEventFlags = [], isRepeat: Bool = false) {
+                let event = CGEvent(keyboardEventSource: nil, virtualKey: key, keyDown: type == .keyDown)!
+                event.flags = flags
+                event.setIntegerValueField(.keyboardEventAutorepeat, value: isRepeat ? 1 : 0)
+                let through = keys.handle(type: type, event: event) // may log a paste first
+                log.append(through ? "through" : "held")
+            }
+            let cmd = CGEventFlags.maskCommand
+            // A quick ⌘V, with repeats.
+            send(command, .flagsChanged, cmd)
+            send(v, .keyDown, cmd); send(v, .keyDown, cmd, isRepeat: true); send(v, .keyUp, cmd)
+            // Hold, move with V, ⇧V and arrows, let go of ⌘.
+            send(v, .keyDown, cmd); keys.holdElapsed(); send(v, .keyUp, cmd)
+            send(v, .keyDown, cmd); send(v, .keyUp, cmd); send(v, .keyDown, [.maskCommand, .maskShift])
+            send(KeyCodes.downArrow, .keyDown, cmd); send(KeyCodes.upArrow, .keyDown, cmd)
+            send(command, .flagsChanged); send(v, .keyUp)
+            // Esc, a number, Return, a stray key.
+            send(command, .flagsChanged, cmd)
+            send(v, .keyDown, cmd); keys.holdElapsed(); send(KeyCodes.escape, .keyDown, cmd); send(v, .keyUp, cmd)
+            send(v, .keyDown, cmd); keys.holdElapsed(); send(20, .keyDown, cmd); send(v, .keyUp, cmd)
+            send(v, .keyDown, cmd); keys.holdElapsed(); send(a, .keyDown, cmd)
+            send(KeyCodes.returnKey, .keyDown, cmd); send(v, .keyUp, cmd)
+            // ⌘ let go before V, then ordinary typing, copy, paste and match style.
+            send(v, .keyDown, cmd); send(command, .flagsChanged); send(v, .keyDown, isRepeat: true); send(v, .keyUp)
+            send(a, .keyDown); send(v, .keyDown); send(v, .keyUp)
+            send(command, .flagsChanged, cmd); send(8, .keyDown, cmd); send(7, .keyDown, cmd)
+            send(v, .keyDown, [.maskCommand, .maskShift]); send(v, .keyUp, [.maskCommand, .maskShift])
+            // A key typed while ⌘V is held back, and the system turning the tap off mid-list.
+            send(v, .keyDown, cmd); send(a, .keyDown, cmd); send(v, .keyUp, cmd)
+            send(v, .keyDown, cmd); keys.holdElapsed(); send(a, .tapDisabledByTimeout); send(v, .keyUp, cmd)
+            send(command, .flagsChanged)
+            return (log, reports)
+        }
+        let watched = run(reporting: true), plain = run(reporting: false)
+        #expect(watched.log == plain.log)
+        #expect(plain.log.contains("paste") && plain.log.contains("confirm") && plain.log.contains("select 2"))
+        #expect(watched.reports > 0 && plain.reports == 0)
+    }
+
     @Test func followsTheKeyboardLayout() {
         keys.config.v = 47 // Dvorak
         #expect(send(v, .keyDown, .maskCommand))

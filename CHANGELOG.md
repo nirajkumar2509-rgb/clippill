@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.1.1
+
+- A clearer guide: copying and pasting get a page each, and the ⌘ and V keys on screen go down
+  with yours, with one line that says what to do next
+- The ⌥V window's rounded corners no longer show a square frame behind them
+
+Updating from 0.1.0: if hold ⌘V stops working, remove ClipPill from the Accessibility list in
+System Settings and add it again.
+
 ## 0.1.0
 
 First public version.

@@ -24,6 +24,9 @@ final class AppModel: ObservableObject {
     @Published var historyShortcutTaken = false
 
     static let quickListSize = 9
+    /// Rows in the quick list, set each time it opens: shorter in the guide's practice box,
+    /// so the list stays below the instructions.
+    @Published var quickLimit = AppModel.quickListSize
     private let thumbnails = NSCache<NSString, NSImage>()
 
     /// Looks up which copied files still exist. In the background, because a disconnected
@@ -59,9 +62,9 @@ final class AppModel: ObservableObject {
     /// Row 0 always pastes the current clipboard untouched.
     var quickEntries: [ClipItem?] {
         if showsCurrentClipboardRow {
-            return [nil] + items.prefix(Self.quickListSize - 1).map { Optional($0) }
+            return [nil] + items.prefix(quickLimit - 1).map { Optional($0) }
         }
-        return items.prefix(Self.quickListSize).map { Optional($0) }
+        return items.prefix(quickLimit).map { Optional($0) }
     }
 
     func moveQuick(by delta: Int) {

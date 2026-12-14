@@ -5,11 +5,12 @@ import SwiftUI
 /// preferences, and where ClipPill lives. Light and quiet, like the rest of the app.
 struct OnboardingView: View {
     enum Step: Int, CaseIterable {
-        case welcome, permission, tryIt, preferences, done
+        case welcome, permission, copy, paste, preferences, done
     }
 
     @ObservedObject var model: AppModel
     @ObservedObject var settings: AppSettings
+    let practice: KeyPractice
     let onGrant: () -> Void
     let onFinish: () -> Void
 
@@ -23,7 +24,9 @@ struct OnboardingView: View {
                 switch step {
                 case .welcome: WelcomeStep(needsMove: needsMove)
                 case .permission: PermissionStep(granted: granted, onGrant: onGrant)
-                case .tryIt: TryItStep(model: model, granted: granted)
+                case .copy: CopyStep(model: model)
+                case .paste: TryItStep(practice: practice, granted: granted,
+                                       canHold: granted && settings.holdToPick, holdDelay: settings.holdDelay)
                 case .preferences: PreferencesStep(settings: settings)
                 case .done: DoneStep()
                 }
@@ -43,7 +46,7 @@ struct OnboardingView: View {
             if now != granted {
                 granted = now
                 // Move on by itself once the permission arrives.
-                if now, step == .permission { step = .tryIt }
+                if now, step == .permission { step = .copy }
             }
         }
     }
@@ -80,7 +83,7 @@ struct OnboardingView: View {
         case .permission:
             Button(granted ? "Continue" : "Skip for Now") { go(1) }
                 .keyboardShortcut(granted ? .defaultAction : nil)
-        case .tryIt, .preferences:
+        case .copy, .paste, .preferences:
             Button("Continue") { go(1) }
                 .keyboardShortcut(.defaultAction)
         case .done:
@@ -90,7 +93,9 @@ struct OnboardingView: View {
     }
 
     private func go(_ delta: Int) {
-        guard let next = Step(rawValue: step.rawValue + delta) else { return }
+        guard var next = Step(rawValue: step.rawValue + delta) else { return }
+        // Nothing to paste back when the copies were skipped.
+        if next == .paste, !CopyStep.allCopied(in: model.items) { next = delta > 0 ? .preferences : .copy }
         step = next
     }
 }
@@ -215,40 +220,30 @@ private struct PermissionStep: View {
     }
 }
 
-/// Hands-on: copy three samples, then hold ⌘V in the box to pick one.
-struct TryItStep: View {
-    static let samples = ["Hello from ClipPill", "https://example.com", "See you at 5 pm"]
-
+/// Hands-on, first half: copy three things and see that all of them are kept.
+struct CopyStep: View {
     @ObservedObject var model: AppModel
-    let granted: Bool
-    @State private var typed = ""
-    @FocusState private var boxFocused: Bool
 
-    /// The sample copies made in this guide: not the same text copied earlier, nor pinned.
-    static func practiceItems(in items: [ClipItem], before: Set<UUID>) -> [ClipItem] {
-        items.filter { !$0.pinned && !before.contains($0.id) && samples.contains($0.text ?? "") }
+    static func isCopied(_ sample: String, in items: [ClipItem]) -> Bool {
+        items.prefix(30).contains { $0.text == sample }
     }
 
-    private func isCopied(_ sample: String) -> Bool {
-        model.items.prefix(30).contains { $0.text == sample }
+    static func allCopied(in items: [ClipItem]) -> Bool {
+        TryItStep.samples.allSatisfy { isCopied($0, in: items) }
     }
-
-    private var allCopied: Bool { Self.samples.allSatisfy(isCopied) }
-    private var pasted: Bool { Self.samples.contains { typed.contains($0) } }
 
     var body: some View {
-        VStack(spacing: 18) {
+        VStack(spacing: 22) {
             StepHeader(symbol: nil,
-                       title: "Try it",
-                       subtitle: "Copy all three, then paste one back.")
-
+                       title: "Copy all three",
+                       subtitle: "One after another, like you normally would.")
             VStack(spacing: 6) {
-                ForEach(Self.samples, id: \.self) { sample in
+                ForEach(TryItStep.samples, id: \.self) { sample in
                     HStack {
                         Text(sample)
                             .font(.system(size: 13))
                         Spacer()
-                        if isCopied(sample) {
+                        if Self.isCopied(sample, in: model.items) {
                             Image(systemName: "checkmark")
                                 .font(.system(size: 12, weight: .semibold))
                                 .foregroundStyle(.secondary)
@@ -257,47 +252,78 @@ struct TryItStep: View {
                                 .controlSize(.small)
                         }
                     }
+                    .frame(height: 20) // the same with the button as with the tick
                     .padding(.horizontal, 12)
-                    .padding(.vertical, 7)
+                    .padding(.vertical, 5)
                     .background(RoundedRectangle(cornerRadius: 8, style: .continuous).fill(Color.primary.opacity(0.04)))
                 }
             }
-            .frame(maxWidth: 380)
-
-            VStack(alignment: .leading, spacing: 6) {
-                Text(instruction)
-                    .font(.system(size: 12, weight: .medium))
-                    .foregroundStyle(allCopied ? .primary : .tertiary)
-                TextField("Paste here", text: $typed)
-                    .textFieldStyle(.roundedBorder)
-                    .focused($boxFocused)
-                    .disabled(!allCopied)
-            }
-            .frame(maxWidth: 380)
-
-            if pasted {
-                Label(granted ? "That's it. Press ⌥V any time to see all your copies."
-                              : "Pasted. Allow Accessibility later to use hold ⌘V.",
-                      systemImage: "checkmark.circle")
+            .frame(width: 380)
+            if Self.allCopied(in: model.items) {
+                Text("All three are saved. Now paste one back.")
                     .font(.system(size: 12))
                     .foregroundStyle(.secondary)
             }
             Spacer(minLength: 0)
         }
-        .onChange(of: allCopied) { _, done in
-            if done { boxFocused = true }
-        }
-    }
-
-    private var instruction: String {
-        granted ? "Hold ⌘V in the box. Tap V to move, release ⌘ to paste."
-                : "Press ⌘V in the box."
     }
 
     private func copy(_ text: String) {
         let pasteboard = NSPasteboard.general
         pasteboard.clearContents()
         pasteboard.setString(text, forType: .string)
+    }
+}
+
+/// Hands-on, second half: hold ⌘V in the box to pick one of the three.
+struct TryItStep: View {
+    static let samples = [
+        "Hi, I'm the first thing you copied.",
+        "Normally your Mac would forget me.",
+        "With ClipPill, you can paste any of us.",
+    ]
+
+    let practice: KeyPractice
+    let granted: Bool
+    /// Hold ⌘V works: the permission is there and it isn't turned off in Settings.
+    let canHold: Bool
+    let holdDelay: TimeInterval
+    @State private var typed = ""
+    @FocusState private var boxFocused: Bool
+
+    /// The sample copies made in this guide: not the same text copied earlier, nor pinned.
+    static func practiceItems(in items: [ClipItem], before: Set<UUID>) -> [ClipItem] {
+        items.filter { !$0.pinned && !before.contains($0.id) && samples.contains($0.text ?? "") }
+    }
+
+    var body: some View {
+        VStack(spacing: 26) {
+            StepHeader(symbol: nil,
+                       title: "Now paste one back",
+                       subtitle: canHold ? "A quick ⌘V pastes the last copy, as usual.\nHold ⌘V a little longer to pick any of them."
+                                         : "Press ⌘V in the box.")
+            if canHold {
+                HoldPractice(practice: practice, holdDelay: holdDelay, typed: $typed, boxFocused: $boxFocused)
+            } else {
+                PracticeBox(typed: $typed, focused: $boxFocused)
+                if !typed.isEmpty {
+                    Text(granted ? "Pasted. Hold ⌘V is turned off in Settings."
+                                 : "Pasted. Allow Accessibility later to use hold ⌘V.")
+                        .font(.system(size: 12))
+                        .foregroundStyle(.secondary)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .onAppear {
+            practice.isActive = canHold
+            DispatchQueue.main.async { boxFocused = true } // once the box is on screen
+        }
+        .onDisappear { practice.isActive = false }
+        .onChange(of: canHold) { _, now in
+            practice.isActive = now
+            DispatchQueue.main.async { boxFocused = true } // it's a different box now
+        }
     }
 }
 
